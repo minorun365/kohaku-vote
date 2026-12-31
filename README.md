@@ -1,142 +1,105 @@
 # 紅白LT合戦 投票所
 
-紅白LT合戦 投票所は、LT大会の視聴者がスマホで紅組か白組に投票し、配信画面で開票まで見せるWebアプリです。
+LT大会を紅組と白組の対抗戦にして、視聴者の投票で勝敗を決めるWebアプリです。視聴者はスマホから投票し、開票の様子は配信画面に映します。2026年12月31日（木）の[JAWS-UG東京 紅白LT合戦](https://jawsug.connpass.com/event/413145/)のために作りました。
 
-2026年12月31日（木）の[JAWS-UG東京 紅白LT合戦](https://jawsug.connpass.com/event/413145/)のために作りました。
-
-<img src="web/public/ogp.png" alt="紅白の背景の前で笑うオレンジ色のサメ" width="240">
+![スマホで勝つ組を予想する画面と、PCで開いた出場者の紹介](docs/images/screenshot.png)
 
 ## 主な機能
 
-- 視聴者はログインなしで、LTの前に勝敗を予想し、LTのあとに投票します。受付中は選び直せます
-- 配信画面には、投票ページのQRコード、残り時間、投票した人数が出ます
-- 開票では1票を1つの点にして、紅白を同時に数えます。発表が終わるまで、票の内訳は視聴者のスマホに出ません
-- LTを待つ間は、画面のサメをつついて遊べます。つついた回数が増えると、配信画面でも鐘が鳴ります
-- 練習用の部屋があり、本番の票に触れずに予想から発表まで試せます
+### 投票画面
 
-## 画面
+視聴者がスマホのブラウザで開く画面です。ログインはいりません。LTが始まる前に勝つ組を予想し、全員の発表が終わったら投票します。待ち時間には、画面の真ん中にいるサメをつついて遊べます。
 
-| 画面 | URL    | 使う人       |
-| ---- | ------ | ------------ |
-| 投票 | /      | 視聴者       |
-| 配信 | /stage | 配信の担当者 |
-| 司会 | /host  | 司会者       |
+### 配信画面
 
-URLの末尾に?r=practiceを付けると、練習用の部屋が開きます。
+投票ページのQRコード、残り時間、投票した人数を映します。開票が始まると1票ごとに点が増えていき、最後に優勝した組が出ます。出場者を1人ずつ大きく紹介することもできます。
 
-司会画面は、鍵の付いたURLで1回開くと、そのブラウザが鍵を覚えます。配信画面は、司会画面と同じブラウザで開いてください。鍵が無いと結果を読めず、発表が始まりません。
+### 司会画面
 
-## 使っている技術
+投票の開始、1分延長、結果発表のボタンがあります。視聴者のスマホには、配信での発表が終わってから結果が出ます。
 
-| 部分       | 技術                                             |
-| ---------- | ------------------------------------------------ |
-| 画面       | React、Vite、TypeScript                          |
-| 液体の描画 | WebGL2                                           |
-| 音         | Web Audio API                                    |
-| API        | AWS Lambda（Node.js）                            |
-| データ     | Amazon DynamoDB                                  |
-| 配信と保護 | Amazon CloudFront、AWS WAF                       |
-| インフラ   | AWS CDK、[cdkd](https://github.com/go-to-k/cdkd) |
+どの画面にも練習用の部屋があり、リハーサルをしても本番の票は変わりません。
 
-## フォルダ構成
+## デプロイ
 
-| フォルダ | 中身                                         |
-| -------- | -------------------------------------------- |
-| shared   | イベントの設定と、進行の決まり               |
-| web      | 投票・配信・司会の画面                       |
-| api      | 票の受付、集計、司会の操作                   |
-| infra    | CDKのスタックと、証明書・DNSの設定スクリプト |
-| scripts  | 手元で動かすAPI、画面の通し確認、当日の監視  |
+デプロイすると、自分のAWSアカウントに次の構成ができます。アプリは東京リージョン、WAFと証明書はバージニア北部リージョンに作られます。
 
-## 手元での確認
+![AWSの構成図。3つの画面がCloudFrontを通り、S3の画面のファイルと、Lambdaの票の受付につながる](docs/images/architecture.svg)
 
-AWSの環境が無くても、画面とAPIを手元で動かせます。票はメモリに置くので、APIを止めると消えます。
+AIエージェントに次のように頼むと、手順に沿って進めてくれます。
 
-```sh
-npm ci
-npm run dev:api
+```text
+https://github.com/minorun365/kohaku-vote これを自分のAWSにデプロイして
 ```
 
-別のターミナルで画面を起動します。
+### 必要なもの
 
-```sh
-npm run dev
-```
+- AWSアカウントと、CLIから使える認証情報
+- Route 53で管理しているドメイン
+- Node.jsと[uv](https://docs.astral.sh/uv/)
 
-投票は http://localhost:5199/?r=practice 、配信は http://localhost:5199/stage?r=practice 、司会は http://localhost:5199/host?r=practice#dev で開きます。
+アクセスが無い月も、AWS WAFの料金が14ドル（約2,300円）ほどかかります。
 
-テスト・型検査・ビルドは次のコマンドで実行します。
+### 手順
 
-```sh
-npm test
-npm run typecheck
-npm run build
-```
-
-## 自分のイベントで使う
-
-日時、出場者、ハッシュタグ、参加登録のURLはshared/event.tsにまとまっています。入っている出場者の名前と題名は架空の見本です。出場者のアイコンを出すときは、画像をweb/publicに置き、そのパスを出場者のiconに書きます。書かなければ、名前の頭文字が出ます。
-
-出場者の画面は、紅白交互の8人で組んでいます。人数を変えるときは、web/src/liquidの並べ方も直してください。
-
-イベント名と説明文は、web/index.html、web/stage.html、web/host.htmlと、web/srcのphone.tsx、stage.tsxに入っています。
-
-票を受け付けてよいかの判定（api/src/ballot-guard.ts）と、回数の上限は見本です。紅白LT合戦の本番では、別の判定と値を使っています。
-
-## セットアップ
-
-AIエージェントに頼むときは、このリポジトリのURLを渡して「これを自分のAWSにデプロイして」と伝えてください。自分で進めるときの手順は次のとおりです。
-
-Route 53で管理している独自ドメイン、Node.js、[uv](https://docs.astral.sh/uv/)が必要です。アプリは東京リージョン、WAFと証明書はバージニア北部に作成されます。
-
-デプロイ前に、次の環境変数を設定します。
-
-| 環境変数           | 内容                                    | 必須   |
-| ------------------ | --------------------------------------- | ------ |
-| AWS_ACCOUNT_ID     | デプロイ先のAWSアカウントID             | はい   |
-| APP_DOMAIN         | 公開するドメイン                        | はい   |
-| HOSTED_ZONE_ID     | Route 53のホストゾーンID                | はい   |
-| DNS_PROFILE        | Route 53が別アカウントのときのprofile名 | いいえ |
-| ALARM_TOPIC_ARN    | アラームを送るSNSトピックのARN          | いいえ |
-| VOTERS_PER_NETWORK | 1つの回線から参加できる人数             | いいえ |
-
-1. WAFを作る
+1. リポジトリを取得します。
 
    ```sh
-   npx cdkd deploy KohakuEdge --full-wait
+   git clone https://github.com/minorun365/kohaku-vote.git
+   cd kohaku-vote
+   npm ci
    ```
 
-2. 証明書と司会用の鍵を作る
+2. 自分の環境の値を設定します。
 
    ```sh
+   export AWS_ACCOUNT_ID=123456789012
+   export APP_DOMAIN=vote.example.com
+   export HOSTED_ZONE_ID=Z0123456789ABC
+   ```
+
+3. 上から順に実行します。
+
+   ```sh
+   # 初回の準備（AWSアカウントごとに1回）
+   npx cdkd bootstrap
+   # WAF
+   npx cdkd deploy KohakuEdge --full-wait
+   # 証明書と、司会画面を開くためのキー
    uv run --with boto3 python infra/scripts/setup.py cert
-   ```
-
-3. アプリをビルドしてデプロイし、ドメインを向ける
-
-   ```sh
+   # アプリ本体
    npm run infra:deploy
+   # ドメインの設定
    uv run --with boto3 python infra/scripts/setup.py alias
-   ```
-
-4. もう一度WAFをデプロイし、サイトが開けないときのアラームを足す
-
-   ```sh
+   # サイトの障害を知らせるアラーム
    npx cdkd deploy KohakuEdge --full-wait
    ```
 
-5. 司会画面を開く
+4. 練習用の司会画面を開きます。
 
    ```sh
    uv run --with boto3 python scripts/host.py practice open
    ```
 
-この手順は、作者の環境で使っているものから固有の設定を環境変数に置き換えたものです。置き換えたあとの手順を、新しいAWSアカウントで通しては確認していません。
+配信画面は、司会画面を開いたのと同じブラウザで、URLの末尾を/stage?r=practiceにして開きます。本番では?r=practiceを外します。
 
-当日の進め方、監視のコマンド、受付の判定の変え方は[docs/operations.md](docs/operations.md)にあります。
+環境変数で設定を渡す形にしてからは、新しいAWSアカウントで最後まで試していません。うまくいかないところがあれば、Issueで教えてください。
 
-## ライセンス
+## その他
 
-コードはApache License 2.0です（[LICENSE](LICENSE)）。Copyright 2026 Minoru Onda.
+### 自分のイベントに合わせる
 
-サメの絵は[JAWS-UGのロゴ](https://github.com/jaws-ug/logo)を加工したもので、[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.ja)が適用されます。商用のイベントで使うときは、絵を差し替えてください。対象の画像は[NOTICE](NOTICE)にあります。
+日時、出場者、ハッシュタグはshared/event.tsで変えられます。入っている出場者は架空の名前です。
+
+票を受け付ける条件と回数の上限も見本で、紅白LT合戦の本番とは違います。参加人数に合わせて、[当日の進め方と監視](docs/operations.md)を見ながら決めてください。
+
+### ドキュメント
+
+- [当日の進め方と監視](docs/operations.md)
+- [開発ガイド](docs/development.md)
+
+### ライセンス
+
+コードは[Apache License 2.0](LICENSE)です。
+
+サメの絵は[JAWS-UGのロゴ](https://github.com/jaws-ug/logo)を加工したもので、[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.ja)が適用されます。商用のイベントでは、別の絵に替えてください。

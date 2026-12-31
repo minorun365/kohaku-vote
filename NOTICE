@@ -1,8 +1,11 @@
 kohaku-vote
 Copyright 2026 Minoru Onda
 
-web/public にあるサメの絵（shark.webp、ogp.png、favicon.ico、favicon-256.png、apple-touch-icon.png）は、
+web/public にあるサメの絵（shark.webp、ogp.png、favicon.ico、favicon-256.png、apple-touch-icon.png）と、
+docs/images/screenshot.png に写っているサメの絵は、
 JAWS-UG のロゴ（https://github.com/jaws-ug/logo ）をもとに、切り抜き・背景の追加・大きさの変更をしたものです。
 JAWS-UG（http://jaws-ug.jp/ ）によるこのロゴは、クリエイティブ・コモンズ 表示 - 非営利 4.0 国際
 （CC BY-NC 4.0、https://creativecommons.org/licenses/by-nc/4.0/deed.ja ）で提供されています。
 これらの画像には、Apache License 2.0 ではなく CC BY-NC 4.0 が適用されます。
+
+docs/images/screenshot.png に写っている出場者の写真は、Apache License 2.0の対象に含まれません。
