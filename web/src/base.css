@@ -1,0 +1,93 @@
+:root {
+  --red: #cf2030;
+  --deep: #8e0b1b;
+  --ink: #111114;
+  --gold: #f2c230;
+  --paper: #f5f4ef;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sans: 'Helvetica Neue', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic', sans-serif;
+  --min: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', 'Noto Serif CJK JP', serif;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  font-family: 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic', sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 4px solid var(--gold);
+  outline-offset: 3px;
+}
+h1,
+h2 {
+  font-family: var(--min);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.shark {
+  display: block;
+  height: auto;
+  /* 回転させても、絵の端が枠から出ないようにする */
+  scale: 0.88;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* 出場者のアイコン。位置と大きさは liquid/liquid.ts が動かす */
+.faces {
+  container-type: size;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+  will-change: transform;
+}
+.faces > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.faces > .on {
+  opacity: 1;
+}
+.faces span {
+  display: grid;
+  place-items: center;
+  background: #070709;
+  color: #fff;
+  font: 400 50cqw/1 var(--min);
+}
+.talk.focused.below-face {
+  padding-top: calc(var(--focused-radius) * 0.34);
+}

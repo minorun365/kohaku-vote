@@ -1,0 +1,670 @@
+/* 紅・白・黒の3色だけで組む。1画面に収め、ページそのものは動かさない */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  position: fixed;
+  inset: 0;
+  background: #d50c20;
+  color: #fff;
+  --ink: #070709;
+  --red: #d50c20;
+}
+.boot {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 24px;
+  text-align: center;
+  background: var(--ink);
+}
+.boot .shark {
+  width: 64px;
+  animation: wait 1.6s ease-in-out infinite alternate;
+}
+@keyframes wait {
+  from {
+    opacity: 0.25;
+  }
+}
+.badge {
+  position: fixed;
+  z-index: 9;
+  right: 24px;
+  top: env(safe-area-inset-top);
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  padding: 0 10px;
+  border-radius: 0 0 8px 8px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.badge.offline {
+  top: auto;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  border-radius: 8px;
+}
+
+/* 上下の余白は液体の計算でも読む */
+.scene {
+  --t: env(safe-area-inset-top);
+  --b: env(safe-area-inset-bottom);
+  --side: max(24px, calc(50% - 420px));
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  padding: var(--t) 0 var(--b);
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.liquid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.layer button,
+.layer a {
+  pointer-events: auto;
+}
+.scene button {
+  touch-action: none;
+}
+.scene header {
+  position: absolute;
+  left: var(--side);
+  right: var(--side);
+  top: calc(var(--t) + 24px);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.scene h1 {
+  font: 600 17px/1.4 var(--sans);
+}
+.time {
+  font: 200 44px/1 var(--sans);
+  letter-spacing: -0.03em;
+}
+
+/* 紅白の選択 */
+.half {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: opacity 0.4s;
+}
+.half.red {
+  left: var(--side);
+  top: calc(var(--t) + 80px);
+  align-items: flex-start;
+}
+.half.white {
+  right: var(--side);
+  bottom: calc(var(--b) + 80px);
+  align-items: flex-end;
+  color: var(--ink);
+}
+.half b {
+  font: 400 clamp(96px, min(38vw, 19vh), 176px)/1 var(--min);
+}
+.half.other b {
+  display: none;
+}
+/* 予想した人数。大きな紅・白の字の横に、細い数字で置く */
+.mark {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+}
+.half.white .mark {
+  flex-direction: row-reverse;
+}
+.predicted {
+  font: 200 44px/1 var(--sans);
+  letter-spacing: -0.03em;
+  padding-bottom: 10px;
+  white-space: nowrap;
+}
+.predicted i {
+  font: 600 14px var(--sans);
+  letter-spacing: 0;
+  margin-left: 4px;
+}
+.half.other {
+  flex-direction: row;
+  align-items: center;
+}
+.half.white.other {
+  flex-direction: row-reverse;
+}
+.half.other .predicted {
+  font-size: 34px;
+  padding: 0;
+}
+.pick,
+.share {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  border: 1px solid currentColor;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  color: inherit;
+}
+.pick:active {
+  opacity: 0.6;
+}
+.pick[aria-pressed='true'] {
+  background: #fff;
+  color: var(--red);
+  border-color: #fff;
+}
+.white .pick[aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+.half .share {
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+}
+/* 別のサイトが開くリンクは、下線を引かず小さな矢印で示す */
+.half .share::after,
+.join a::after {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-left: 6px;
+  background: currentColor;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M2.5 9.5 9.5 2.5M4 2.5h5.5V8'/%3E%3C/svg%3E");
+  -webkit-mask: var(--arrow) center/contain no-repeat;
+  mask: var(--arrow) center/contain no-repeat;
+}
+.join a::after {
+  margin-left: 0;
+}
+/* 予想の受付中だけ出す2文。優勝の決まり方と、参加登録 */
+.scene header:has(.note) {
+  flex-wrap: wrap;
+}
+.note {
+  flex-basis: 100%;
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.scene header:has(.note) ~ .half.red.other {
+  margin-top: 12px;
+}
+.join {
+  position: absolute;
+  left: var(--side);
+  bottom: calc(var(--b) + 80px);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.join a {
+  display: inline-block;
+  padding: 0 12px 12px 0;
+  margin-bottom: -12px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* 上へなぞれる目印は、短い線1本 */
+.more {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--b) + 4px);
+  transform: translateX(-50%);
+  width: 120px;
+  height: 56px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.more::before {
+  content: '';
+  display: block;
+  width: 32px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  margin: 0 auto 8px;
+}
+.error {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: calc(var(--b) + 16px);
+  background: var(--ink);
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 15px;
+  text-align: center;
+}
+
+/* 出場者のしずく */
+.talk {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  text-align: center;
+  pointer-events: none;
+  color: #fff;
+  visibility: hidden;
+  line-height: 1.35;
+  will-change: transform;
+}
+.talk.white {
+  color: var(--ink);
+}
+.talk time {
+  display: block;
+  font-size: 12px;
+}
+.talk b {
+  display: block;
+  font: 600 clamp(13px, calc(var(--drop-radius) * 0.21), 20px)/1.3 var(--sans);
+  overflow-wrap: anywhere;
+}
+.talk b.long {
+  font-size: clamp(12px, calc(var(--drop-radius) * 0.17), 17px);
+}
+.talk p {
+  display: none;
+  font-size: 16px;
+  line-height: 1.6;
+  margin-top: 12px;
+  text-wrap: balance;
+}
+.phrase {
+  display: inline-block;
+}
+.talk.focused p {
+  display: block;
+}
+.talk.focused b,
+.talk.focused b.long {
+  font-size: 24px;
+}
+.talk.focused time {
+  font-size: 15px;
+}
+.scene .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--t);
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 600;
+}
+.bar h1 {
+  font-size: 15px;
+}
+.pokes {
+  position: absolute;
+  left: 24px;
+  bottom: calc(var(--b) + 32px);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.pokes span,
+.pokes b {
+  display: block;
+}
+.pokes i {
+  font-style: normal;
+}
+@media (max-width: 600px) {
+  .pokes span {
+    max-width: 7.5em;
+  }
+}
+.pokes b {
+  font: 200 34px/1.1 var(--sans);
+  letter-spacing: -0.02em;
+}
+
+.bell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100px;
+  z-index: 3;
+  pointer-events: none;
+  will-change: transform;
+  color: #fff;
+}
+.bell .shark {
+  width: 100%;
+  transform-origin: 50% 60%;
+}
+.foot {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: calc(var(--b) + 32px);
+  text-align: right;
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+/* 結果。日の出は円ひとつで見せる */
+.outcome {
+  position: absolute;
+  inset: 0;
+  padding: calc(var(--t) + 32px) var(--side) calc(var(--b) + 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+.win-white .outcome {
+  color: var(--ink);
+}
+.scene .outcome h1 {
+  font: 400 clamp(56px, min(19vw, 11vh), 96px)/1.12 var(--min);
+}
+.sun {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: 1;
+  max-width: 100%;
+  max-height: 340px;
+  align-self: center;
+  margin: auto;
+  border-radius: 50%;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  animation: rise 1.8s var(--ease) both;
+}
+.win-white .sun {
+  background: var(--red);
+}
+.sun .shark {
+  width: 62%;
+}
+@keyframes rise {
+  from {
+    transform: translateY(60vh);
+  }
+}
+.score {
+  display: flex;
+  gap: 32px;
+  font: 200 56px/1 var(--sans);
+  letter-spacing: -0.03em;
+}
+.score span {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.score i {
+  font: 600 15px var(--sans);
+  letter-spacing: 0;
+}
+.fortune {
+  font-size: 15px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.fortune b {
+  font: 600 20px var(--min);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-height: 600px) {
+  .half {
+    gap: 10px;
+  }
+  .half b {
+    font-size: 84px;
+  }
+  .half.red {
+    top: calc(var(--t) + 60px);
+  }
+  .half.white {
+    bottom: calc(var(--b) + 64px);
+  }
+  .scene header {
+    top: calc(var(--t) + 14px);
+  }
+  .note,
+  .join {
+    font-size: 13px;
+  }
+  .join {
+    bottom: calc(var(--b) + 64px);
+  }
+  .outcome {
+    gap: 12px;
+    padding-top: calc(var(--t) + 16px);
+  }
+  .score {
+    font-size: 44px;
+  }
+}
+@media (max-width: 360px) {
+  .half.white.other {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}
+@media (max-height: 480px) {
+  .note {
+    display: none;
+  }
+  .join {
+    bottom: calc(var(--b) + 16px);
+  }
+  .half b {
+    font-size: 60px;
+  }
+  .half.red {
+    top: calc(var(--t) + 44px);
+  }
+  .half.white {
+    bottom: calc(var(--b) + 16px);
+  }
+  .pokes {
+    bottom: calc(var(--b) + 12px);
+  }
+  .talk.focused p {
+    font-size: 14px;
+    margin-top: 4px;
+  }
+  .talk.focused b,
+  .talk.focused b.long {
+    font-size: 19px;
+  }
+  .sun {
+    position: absolute;
+    right: var(--side);
+    top: 12%;
+    height: 70%;
+    flex: none;
+  }
+  .scene .outcome h1 {
+    font-size: 44px;
+  }
+}
+/* PCで開いた人には、同じ形のまま大きく見せる */
+@media (min-width: 900px) and (min-height: 601px) {
+  .scene {
+    --side: max(64px, calc(50% - 560px));
+  }
+  .scene header {
+    top: calc(var(--t) + 48px);
+    align-items: flex-start;
+  }
+  .scene h1 {
+    font-size: 26px;
+  }
+  .time {
+    font-size: 88px;
+  }
+  .half {
+    gap: 24px;
+  }
+  .half b {
+    font-size: clamp(150px, 24vh, 260px);
+  }
+  .half.red {
+    top: calc(var(--t) + 104px);
+  }
+  .half.white {
+    bottom: calc(var(--b) + 72px);
+  }
+  .mark {
+    gap: 28px;
+  }
+  .predicted {
+    font-size: 96px;
+    padding-bottom: 20px;
+  }
+  .predicted i {
+    font-size: 24px;
+    margin-left: 8px;
+  }
+  .half.other .predicted {
+    font-size: 64px;
+  }
+  .pick,
+  .share {
+    font-size: 20px;
+    min-height: 56px;
+    padding: 0 28px;
+    border-radius: 28px;
+  }
+  .pick:hover,
+  .share:hover {
+    opacity: 0.75;
+  }
+  .note {
+    margin-top: -4px;
+    font-size: 18px;
+  }
+  .join {
+    bottom: calc(var(--b) + 72px);
+    font-size: 18px;
+  }
+  .more {
+    font-size: 16px;
+    bottom: calc(var(--b) + 12px);
+  }
+  .talk time {
+    font-size: 17px;
+  }
+  .talk b {
+    font-size: 24px;
+  }
+  .talk b.long {
+    font-size: 20px;
+  }
+  .talk p {
+    font-size: 24px;
+    margin-top: 20px;
+  }
+  .talk.focused b {
+    font-size: 44px;
+  }
+  .talk.focused b.long {
+    font-size: 36px;
+  }
+  .talk.focused time {
+    font-size: 22px;
+  }
+  .pokes {
+    left: 48px;
+    font-size: 16px;
+  }
+  .pokes b {
+    font-size: 64px;
+  }
+  .foot {
+    right: 64px;
+    font-size: 20px;
+  }
+  .outcome {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 64px;
+    row-gap: 28px;
+    padding-top: 12vh;
+  }
+  .scene .outcome h1 {
+    font-size: min(17vh, 150px);
+  }
+  .sun {
+    grid-column: 2;
+    grid-row: 1/5;
+    align-self: center;
+    justify-self: end;
+    height: min(62vh, 38vw);
+    max-height: none;
+  }
+  .score {
+    font-size: 92px;
+  }
+  .score i {
+    font-size: 20px;
+  }
+  .fortune {
+    font-size: 20px;
+  }
+  .fortune b {
+    font-size: 28px;
+  }
+  .outcome .share {
+    align-self: start;
+    justify-self: start;
+  }
+}
