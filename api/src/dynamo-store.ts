@@ -104,6 +104,14 @@ export class DynamoStore implements Store {
     return total <= limit;
   }
 
+  async claimDevice(key: string, voterId: string): Promise<boolean> {
+    return this.putIf(
+      { pk: `device#${key}`, sk: SINGLE, voterId, ttl: expiry() },
+      'attribute_not_exists(pk) OR voterId = :voterId',
+      { ':voterId': voterId },
+    );
+  }
+
   /** 条件に合えば書いて true、合わなければ何も書かずに false を返す */
   private async putIf(item: Record<string, unknown>, condition: string, values: Record<string, unknown>) {
     try {

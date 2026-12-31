@@ -34,6 +34,8 @@ export type Progress = {
   generation: number;
   /** 保存のたびに増える連番。古い画面からの操作を断るのに使う */
   revision?: number;
+  /** 司会が予想の締切を動かしたときの時刻。無ければ RULES の時刻で締める */
+  predictEnd?: number;
   voteStart?: number;
   voteEnd?: number;
   revealAt?: number;
@@ -49,6 +51,8 @@ export type State = {
   predictors: number;
   pokes: number;
   opensAt?: number;
+  /** 予想の締切。予想の受付中と LT の間だけ入る */
+  predictionEndsAt?: number;
   endsAt?: number;
   revealAt?: number;
   /** 予想の内訳。予想の受付中と LT の間だけ入る */
@@ -61,6 +65,8 @@ export type State = {
 export const GRACE_MS = 15_000;
 /** 司会が「1分延ばす」を押したときに延びる時間 */
 export const EXTEND_MS = 60_000;
+/** 司会が予想の締切を延ばしたときに延びる時間 */
+export const PREDICTION_EXTEND_MS = 5 * 60_000;
 
 export function phaseOf(room: Room, progress: Progress, now: number): Phase {
   const rules = RULES[room];
@@ -72,7 +78,7 @@ export function phaseOf(room: Room, progress: Progress, now: number): Phase {
     return now < progress.voteEnd + GRACE_MS ? 'closing' : 'sealed';
   }
   if (now < rules.predictFrom) return 'upcoming';
-  return now < rules.predictTo ? 'predicting' : 'talks';
+  return now < (progress.predictEnd ?? rules.predictTo) ? 'predicting' : 'talks';
 }
 
 /** いま受け付けている票の種類。どちらも受け付けていなければ undefined */

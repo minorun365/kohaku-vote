@@ -15,8 +15,8 @@ export const config = {
   votersPerNetwork: process.env.VOTERS_PER_NETWORK,
 };
 
-/** WAF が1つの IP から5分間に受ける回数と、API の同時実行の上限。値は見本 */
-export const limits = { hostRequests: 100, posts: 2_000, requests: 20_000, concurrency: 50 };
+/** WAF が1つの IP から5分間に受ける回数と、API の同時実行の上限 */
+export const limits = { hostRequests: 200, posts: 1_500, requests: 10_000, concurrency: 60 };
 
 /** 証明書と WAF は us-east-1 にあり、リージョンをまたいで参照できない。infra/scripts/setup.py が書いたファイルで渡す */
 export type EdgeOutputs = {

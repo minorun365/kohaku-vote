@@ -32,6 +32,8 @@ export type Look = {
   currentTalk?: number;
   /** duel のとき、紅が押している割合（-1〜1） */
   redLead?: number;
+  /** duel のとき、鐘を出す高さ（画面に対する割合）と半径。無ければ鐘を隠す */
+  duelBell?: { y: number; radius: number };
 };
 
 export type LiquidElements = {
@@ -189,6 +191,11 @@ export class Liquid {
     this.openingTarget = 1;
     this.wave.push(0.5, 500);
     this.wake();
+  }
+
+  /** 出場者を出しているかと、大きく見せている人の番号。いなければ -1 */
+  get talksView(): { visible: boolean; focused: number } {
+    return { visible: this.openingTarget > 0.5, focused: this.focused };
   }
 
   /** 選ばれた側へ液を押し出す */
@@ -515,14 +522,17 @@ export class Liquid {
     const { width, height, bell } = this;
     const { mode, winner } = this.look;
     const { sideways } = this.options;
+    const duelBell = mode === 'duel' ? this.look.duelBell : undefined;
     const moved = smoothstep(layout.openness * 1.3);
-    const seam = layout.middle + this.wave.heightAt(0.5);
+    const seam = layout.middle + this.wave.heightAt(duelBell?.y ?? 0.5);
 
     let restingRadius = sideways ? 168 : Math.min(width * 0.15, height * 0.08, width > 900 ? 96 : 60);
-    if (mode === 'win' || mode === 'duel') restingRadius = 0;
+    if (mode === 'win') restingRadius = 0;
+    if (mode === 'duel') restingRadius = duelBell?.radius ?? 0;
     if (mode === 'split') restingRadius = sideways && !winner ? 170 : 0;
 
-    const from = sideways ? { x: seam, y: mode === 'split' ? height * 0.36 : height / 2 } : { x: width / 2, y: seam };
+    const heightRatio = mode === 'split' ? 0.36 : (duelBell?.y ?? 0.5);
+    const from = sideways ? { x: seam, y: height * heightRatio } : { x: width / 2, y: seam };
     const to = sideways
       ? { x: width - 150, y: height - 130, radius: 78 }
       : {

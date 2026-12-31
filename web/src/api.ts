@@ -39,15 +39,35 @@ export async function fetchState(): Promise<State> {
   return (await response.json()) as State;
 }
 
+/** 端末の見分け。シークレットウィンドウで開き直しても変わらない値だけを混ぜ、読めない形にする */
+function deviceSignature(): Promise<string> {
+  const screenSize = [screen.width, screen.height].sort((a, b) => a - b);
+  const { userAgent, language, hardwareConcurrency, maxTouchPoints } = navigator;
+  const timezone = new Date().getTimezoneOffset();
+  return sha256([userAgent, language, hardwareConcurrency, maxTouchPoints, ...screenSize, timezone].join('|'));
+}
+
 export type BallotReceipt = { kind: BallotKind; side: Side; prediction?: Count; now?: number };
 
 export async function submitBallot(kind: BallotKind, side: Side): Promise<BallotReceipt> {
-  return post('/api/ballot', { room, kind, side, voterId: loadVoterId() });
+  return post('/api/ballot', { room, kind, side, voterId: loadVoterId(), device: await deviceSignature() });
 }
 
 export const sendPokes = (count: number) => post<{ pokes: number }>('/api/poke', { room, count });
 
-export type HostAction = 'check' | 'start' | 'extend' | 'reveal' | 'reset' | 'demo';
+export type HostAction =
+  | 'check'
+  | 'start'
+  | 'startNow'
+  | 'extend'
+  | 'closeVote'
+  | 'cancelVote'
+  | 'reveal'
+  | 'cancelReveal'
+  | 'closePrediction'
+  | 'extendPrediction'
+  | 'reset'
+  | 'demo';
 export const operateAsHost = (action: HostAction) => post<State>('/api/host', { room, action, key: loadHostKey() });
 
 export type RevealedResult = { result: Result; revealAt: number };

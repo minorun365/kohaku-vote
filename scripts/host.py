@@ -1,7 +1,10 @@
 """司会の操作をコマンドから送る。司会画面が開けないときの予備。
 
-  uv run --with boto3 python scripts/host.py <main|practice> <check|start|extend|reveal|reset|demo>
+  uv run --with boto3 python scripts/host.py <main|practice> <操作>
   uv run --with boto3 python scripts/host.py <main|practice> open    司会画面をブラウザで開く
+
+操作は check、start、startNow、extend、closeVote、cancelVote、reveal、cancelReveal、closePrediction、
+extendPrediction、reset、demo。意味は docs/operations.md にある。
 
 環境変数 APP_DOMAIN に公開したドメインを入れる。鍵は SSM パラメータストアから読む。
 """

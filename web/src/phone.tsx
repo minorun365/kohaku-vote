@@ -89,6 +89,17 @@ function useBallot(state: State, kind: BallotKind) {
   return { saved, sending, error, submit, predictionSoFar };
 }
 
+/** 配信を見るための参加登録 */
+const JoinLink = ({ className = '' }: { className?: string }) => (
+  <p className={`join ${className}`}>
+    配信を見るには
+    <br />
+    <a target="_blank" rel="noreferrer" href={EVENT.joinUrl}>
+      参加登録（無料）
+    </a>
+  </p>
+);
+
 type HalfProps = {
   side: Side;
   kind: BallotKind;
@@ -204,15 +215,7 @@ function Scene({ state, now }: { state: State; now: number }) {
           onPick={pick}
         />
       ))}
-      {!isVote && !ballot.error && (
-        <p className="join">
-          配信を見るには
-          <br />
-          <a target="_blank" rel="noreferrer" href={EVENT.joinUrl}>
-            参加登録（無料）
-          </a>
-        </p>
-      )}
+      {!isVote && !ballot.error && <JoinLink />}
       {ballot.error ? (
         <p className="error" role="alert">
           {ballot.error}
@@ -254,6 +257,7 @@ function Scene({ state, now }: { state: State; now: number }) {
         </span>
         <b>{pokes.total.toLocaleString()}</b>
       </p>
+      {state.phase === 'talks' && <JoinLink className="during-talks" />}
     </>
   );
 

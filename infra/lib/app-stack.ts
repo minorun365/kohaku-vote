@@ -123,15 +123,15 @@ export class AppStack extends cdk.Stack {
     });
     alarms.add('HostKeyFailures', {
       name: '司会画面に入ろうとして何度も失敗した人がいます',
-      description: '5分に5回以上、違う鍵で司会の操作が試されました。操作はすべて断っています。',
+      description: '5分に10回以上、違う鍵で司会の操作が試されました。操作はすべて断っています。',
       metric: auditMetric('HostKeyFailures', '$.code = "key"').metric(perFiveMinutes),
-      threshold: 5,
+      threshold: 10,
     });
     alarms.add('BallotsRefused', {
       name: '1つの回線から大量の票が来ています',
-      description: '1つの回線の上限を超えた票を、5分に10回以上断りました。水増しか、同じWi-Fiに大勢いる会場です。',
+      description: '1つの回線の上限を超えた票を、5分に20回以上断りました。水増しか、同じWi-Fiに大勢いる会場です。',
       metric: auditMetric('BallotsRefused', '$.code = "per_network" && $.path = "/api/ballot"').metric(perFiveMinutes),
-      threshold: 10,
+      threshold: 20,
     });
   }
 

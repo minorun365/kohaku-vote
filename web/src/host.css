@@ -77,3 +77,69 @@ nav button {
   text-decoration: none;
   padding: 8px 12px;
 }
+.people small {
+  display: block;
+  font-size: 15px;
+}
+.steps {
+  display: flex;
+  list-style: none;
+  padding: 0;
+  background: #fff;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.steps li {
+  flex: 1;
+  padding: 8px 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #5a5750;
+}
+.steps li[aria-current] {
+  background: var(--ink);
+  color: #fff;
+}
+details {
+  background: #fff;
+  border-radius: 16px;
+  text-align: left;
+}
+summary {
+  padding: 16px 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+details ul {
+  list-style: none;
+  padding: 0 20px 12px;
+}
+details li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+}
+details li b,
+details li span {
+  display: block;
+  line-height: 1.5;
+}
+details li span {
+  font-size: 14px;
+  color: #5a5750;
+}
+details li button {
+  flex: none;
+  width: 128px;
+  min-height: 48px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+details li button.danger {
+  background: var(--deep);
+}

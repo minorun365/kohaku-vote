@@ -240,6 +240,16 @@ body {
   text-decoration: none;
   white-space: nowrap;
 }
+/* LT の間は、出場者の画面の右下の黒い所に出す */
+.join.during-talks {
+  left: auto;
+  right: 24px;
+  bottom: calc(var(--b) + 32px);
+  color: #fff;
+}
+.join.during-talks a {
+  padding-right: 0;
+}
 /* 上へなぞれる目印は、短い線1本 */
 .more {
   position: absolute;
@@ -666,5 +676,22 @@ body {
   .outcome .share {
     align-self: start;
     justify-self: start;
+  }
+}
+@media (max-height: 480px) {
+  .join.during-talks {
+    bottom: calc(var(--b) + 12px);
+  }
+}
+@media (min-width: 900px) and (min-height: 601px) {
+  .join.during-talks {
+    right: 48px;
+    bottom: calc(var(--b) + 32px);
+  }
+}
+@media (max-width: 360px) {
+  .join.during-talks {
+    right: 10px;
+    font-size: 12px;
   }
 }

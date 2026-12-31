@@ -5,15 +5,33 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import { config } from './config.js';
 
+/** 守りの検査でわざとアラームを鳴らす間、scripts/attack.py が通知を止める時刻を書く */
+const QUIET_PARAMETER = '/kohaku-vote/quiet-until';
+const QUIET_REGION = 'ap-northeast-1';
+
 const NOTIFIER_CODE = `
 import os
+import time
 
 import boto3
+
+MAX_QUIET_SECONDS = 900
+
+
+def is_quiet():
+    try:
+        ssm = boto3.client("ssm", region_name=os.environ["QUIET_REGION"])
+        until = float(ssm.get_parameter(Name=os.environ["QUIET_PARAMETER"])["Parameter"]["Value"])
+    except Exception as error:
+        # 読めないときは通知する
+        print("quiet-until", type(error).__name__)
+        return False
+    return 0 < until - time.time() <= MAX_QUIET_SECONDS
 
 
 def handler(event, context):
     alarm = event["alarmData"]
-    if alarm["state"]["value"] != "ALARM":
+    if alarm["state"]["value"] != "ALARM" or is_quiet():
         return
     topic = os.environ["TOPIC_ARN"]
     boto3.client("sns", region_name=topic.split(":")[3]).publish(
@@ -64,7 +82,7 @@ export class Alarms {
       handler: 'index.handler',
       code: lambda.Code.fromInline(NOTIFIER_CODE),
       timeout: cdk.Duration.seconds(15),
-      environment: { TOPIC_ARN: topicArn },
+      environment: { TOPIC_ARN: topicArn, QUIET_PARAMETER, QUIET_REGION },
       logGroup: new logs.LogGroup(stack, 'NotifierLogs', {
         logGroupName: '/aws/lambda/kohaku-vote-notifier',
         retention: logs.RetentionDays.SIX_MONTHS,
@@ -72,6 +90,12 @@ export class Alarms {
       }),
     });
     notifier.addToRolePolicy(new iam.PolicyStatement({ actions: ['sns:Publish'], resources: [topicArn] }));
+    notifier.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [`arn:aws:ssm:${QUIET_REGION}:${stack.account}:parameter${QUIET_PARAMETER}`],
+      }),
+    );
     notifier.addPermission('Alarms', {
       principal: new iam.ServicePrincipal('lambda.alarms.cloudwatch.amazonaws.com'),
       sourceAccount: stack.account,

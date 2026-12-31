@@ -1,16 +1,19 @@
 // 配信に映す画面。1920×1080 で組み、窓の大きさに合わせて全体を縮める
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { createRoot } from 'react-dom/client';
-import qrcode from 'qrcode-generator';
 import { RULES, TIMETABLE, formatJst } from '../../shared/event';
 import type { Phase, State } from '../../shared/game';
 import { fetchResult, type RevealedResult } from './api';
 import { BallotCount } from './ballot-count';
 import type { Liquid, Look } from './liquid/liquid';
 import { LiquidScene } from './liquid-scene';
+import { PredictionBoard } from './prediction-board';
+import { QrCode } from './qr-code';
 import { isPractice, room, roomQuery } from './room';
 import { Shark } from './shark';
-import { playBell, playTaiko, startDrumroll, stopDrumroll, unlockAudio } from './sound';
+import { playTaiko, startDrumroll, stopDrumroll, unlockAudio } from './sound';
+import { loadHostKey } from './storage';
+import { isAutoReloaded, useAutoReload } from './use-auto-reload';
 import { formatClock, secondsUntil, useGame, useTick } from './use-game';
 import './base.css';
 import './stage.css';
@@ -19,7 +22,9 @@ const WIDTH = 1920;
 const HEIGHT = 1080;
 const HURRY_SECONDS = 10;
 const RETRY_MS = 2_000;
-/** 除夜の鐘にちなみ、つついた回数がこの倍数に届いたら続けて鳴らす */
+/** スマホでサメをつついてから音の輪が広がるまでを短くするため、細かく読む */
+const POLL_INTERVAL_MS = 500;
+/** 除夜の鐘にちなみ、つついた回数がこの倍数に届いたら音の輪を続けて広げる */
 const BELL_MILESTONE = 108;
 
 const PAGE_URL = `${location.origin}/${roomQuery}`;
@@ -28,34 +33,9 @@ const PAGE_LABEL = `${location.host}${roomQuery && `/${roomQuery}`}`;
 const isVoting = (phase?: Phase) => phase === 'voting' || phase === 'closing';
 const isShowingResult = (phase?: Phase) => phase === 'revealing' || phase === 'done';
 
-function QrCode() {
-  const { path, size } = useMemo(() => {
-    const qr = qrcode(0, 'M');
-    qr.addData(PAGE_URL);
-    qr.make();
-    const size = qr.getModuleCount();
-    let path = '';
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) if (qr.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`;
-    }
-    return { path, size };
-  }, []);
-  return (
-    <svg
-      className="qr"
-      viewBox={`-2 -2 ${size + 4} ${size + 4}`}
-      shapeRendering="crispEdges"
-      role="img"
-      aria-label="投票ページのQRコード"
-    >
-      <path d={path} fill="#070709" />
-    </svg>
-  );
-}
-
 const Join = ({ children }: { children: string }) => (
   <div className="cta">
-    <QrCode />
+    <QrCode url={PAGE_URL} label="投票ページのQRコード" />
     <p>{children}</p>
     <small>{PAGE_LABEL}</small>
   </div>
@@ -129,43 +109,52 @@ function useFitScale(): number {
   return scale;
 }
 
-/** 出場者を呼び出すキー：↓ か Space で8人を出し入れ、← → で1人ずつ大きく、↑ か Esc で戻す */
-function useTalkKeys(liquid: RefObject<Liquid | null>, enabled: boolean): void {
+/** 待機画面のキー：↓ か Space で8人を出し入れ、← → で1人ずつ大きく、Enter で勝敗予想、↑ か Esc で戻す */
+function useLobbyKeys(
+  liquid: RefObject<Liquid | null>,
+  enabled: boolean,
+  setPredictionShown: Dispatch<SetStateAction<boolean>>,
+): void {
   useEffect(() => {
     if (!enabled) return;
-    let visible = false;
-    let focused = -1;
+    const last = TIMETABLE.length - 1;
 
-    const show = (index: number) => {
-      visible = true;
-      focused = index;
-      liquid.current?.focusTalk(index);
-    };
-    const hide = () => {
-      visible = false;
-      focused = -1;
-      liquid.current?.showTalks(false);
-    };
     const onKey = (event: KeyboardEvent) => {
-      const last = TIMETABLE.length - 1;
+      const { current } = liquid;
+      if (!current || event.repeat) return;
+      const { visible, focused } = current.talksView;
+      /** 勝敗予想の画面では出場者を出せないので、待機の状態へ戻してから出す */
+      const leavePrediction = () => {
+        setPredictionShown(false);
+        current.setLook({ mode: 'choose' });
+      };
+      const focus = (index: number) => {
+        leavePrediction();
+        current.focusTalk(index);
+        playTaiko(0.6);
+      };
       switch (event.key) {
+        case 'Enter':
+          event.preventDefault();
+          current.showTalks(false);
+          setPredictionShown((shown) => !shown);
+          break;
         case 'ArrowRight':
-          show(focused === last ? 0 : focused + 1);
-          playTaiko(0.6);
+          focus(focused === last ? 0 : focused + 1);
           break;
         case 'ArrowLeft':
-          show(focused <= 0 ? last : focused - 1);
-          playTaiko(0.6);
+          focus(focused <= 0 ? last : focused - 1);
           break;
         case 'ArrowDown':
         case ' ':
           event.preventDefault();
-          if (visible && focused < 0) hide();
-          else show(-1);
+          leavePrediction();
+          current.showTalks(!visible || focused >= 0);
           break;
         case 'ArrowUp':
         case 'Escape':
-          hide();
+          leavePrediction();
+          current.showTalks(false);
           break;
       }
     };
@@ -173,11 +162,12 @@ function useTalkKeys(liquid: RefObject<Liquid | null>, enabled: boolean): void {
     return () => {
       removeEventListener('keydown', onKey);
       liquid.current?.showTalks(false);
+      setPredictionShown(false);
     };
   }, [enabled]);
 }
 
-/** つついた回数と、予想・投票した人が増えるたびに鐘を鳴らす */
+/** つついた回数と、予想・投票した人が増えるたびに音の輪を広げる。配信の話し声を妨げないよう、鐘の音は鳴らさない */
 function useReactions(liquid: RefObject<Liquid | null>, state?: State): void {
   const previous = useRef<State>(undefined);
   const total = state && state.pokes + state.voters + state.predictors;
@@ -193,7 +183,6 @@ function useReactions(liquid: RefObject<Liquid | null>, state?: State): void {
       ? { times: 5, strength: 1.5, interval: 420 }
       : { times: Math.min(3, increase), strength: 1, interval: 260 };
     for (let i = 0; i < times; i++) setTimeout(() => liquid.current?.strikeBell(strength), i * interval);
-    playBell({ volume: isVoting(state.phase) ? 0.3 : 0.5 });
   }, [total, state?.generation]);
 }
 
@@ -227,15 +216,13 @@ function useRevealedResult(enabled: boolean, generation?: number) {
 }
 
 function App() {
-  const { state, now } = useGame({
-    intervalMs: (current) => (isVoting(current?.phase) || current?.phase === 'sealed' ? 1_000 : 2_000),
-    pollWhileHidden: true,
-  });
+  const { state, now } = useGame({ intervalMs: () => POLL_INTERVAL_MS, pollWhileHidden: true });
   useTick(100);
   const liquid = useRef<Liquid>(null);
   const scale = useFitScale();
-  const [started, setStarted] = useState(false);
-  const [countLook, setCountLook] = useState<Look>({ mode: 'duel' });
+  const [started, setStarted] = useState(isAutoReloaded);
+  const [duelLook, setDuelLook] = useState<Look>({ mode: 'duel' });
+  const [predictionShown, setPredictionShown] = useState(false);
 
   const phase = state?.phase;
   const showingResult = isShowingResult(phase);
@@ -243,12 +230,14 @@ function App() {
   const secondsLeft = secondsUntil(state?.endsAt, now());
   const hurry = phase === 'voting' && secondsLeft <= HURRY_SECONDS;
   const { revealed, error } = useRevealedResult(showingResult, state?.generation);
-  useTalkKeys(liquid, inLobby);
+  const showingPrediction = predictionShown && (phase === 'predicting' || phase === 'talks');
+  useLobbyKeys(liquid, inLobby, setPredictionShown);
+  useAutoReload(liquid, { idle: started && inLobby && !predictionShown });
   useReactions(liquid, state);
 
   let look: Look = { mode: 'choose', hurry };
   if (phase === 'sealed' || showingResult) look = { mode: 'split' };
-  if (revealed) look = countLook;
+  if (revealed || showingPrediction) look = duelLook;
 
   const start = () => {
     unlockAudio();
@@ -262,16 +251,20 @@ function App() {
     if (!state) return null;
     if (revealed) {
       const { result, revealAt } = revealed;
-      return <BallotCount key={revealAt} result={result} startAt={revealAt} now={now} onLookChange={setCountLook} />;
+      return <BallotCount key={revealAt} result={result} startAt={revealAt} now={now} onLookChange={setDuelLook} />;
     }
     if (showingResult) return <p>{error}</p>;
     if (phase === 'sealed') return <Sealed voters={state.voters} />;
+    const strike = (strength: number) => liquid.current?.strikeBell(strength);
     if (isVoting(phase)) {
       const onCountdown = () => {
         playTaiko(0.9);
-        liquid.current?.strikeBell(0.7);
+        strike(0.7);
       };
       return <Voting state={state} secondsLeft={secondsLeft} hurry={hurry} onCountdown={onCountdown} />;
+    }
+    if (showingPrediction) {
+      return <PredictionBoard state={state} now={now()} onStrike={strike} onLookChange={setDuelLook} />;
     }
     return <Lobby state={state} />;
   };
@@ -289,7 +282,9 @@ function App() {
       {!started && (
         <button className="start" onClick={start}>
           <Shark />
-          <b>押すと全画面になり、音が出ます</b>
+          <b>
+            {loadHostKey() ? '押すと全画面になり、音が出ます' : '司会画面の「配信画面を開く」から開き直してください'}
+          </b>
         </button>
       )}
     </div>

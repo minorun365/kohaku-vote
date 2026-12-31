@@ -7,6 +7,8 @@ export const EVENT = {
   date: '2026-12-31',
   hashtag: '#JAWSUG_Tokyo',
   joinUrl: 'https://jawsug.connpass.com/event/413145/',
+  /** 参加後アンケートのURL。優勝が出たあと、配信画面で Enter を押すとQRコードを出す。空ならこの画面は出ない */
+  surveyUrl: 'https://example.com/survey',
   /** 最後の LT が終わる時刻。出場者の「登壇中」の表示を消すのに使う */
   lastTalkEndsAt: '19:45',
 };
@@ -74,3 +76,6 @@ export function formatJst(time: number): string {
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
   return `${part('month')}/${part('day')}（${part('weekday')}）${part('hour')}:${part('minute')}`;
 }
+
+/** 「19:35」の形 */
+export const formatJstTime = (time: number) => formatJst(time).slice(-5);

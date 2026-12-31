@@ -6,6 +6,7 @@
 import json
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 from playwright.sync_api import Browser, Page, sync_playwright
@@ -13,6 +14,8 @@ from playwright.sync_api import Browser, Page, sync_playwright
 BASE_URL = sys.argv[1].rstrip("/")
 OUTPUT = Path(sys.argv[2])
 DAY_MS = 86_400_000
+# shared/event.ts の見本で、予想の締切と投票を始められる時刻の間
+DURING_TALKS_MS = int(datetime.fromisoformat("2026-12-31T19:20:00+09:00").timestamp() * 1000)
 
 
 def now_ms() -> int:
@@ -27,7 +30,7 @@ def open_page(browser: Browser, path: str, size: tuple[int, int], state: dict, *
     """saved はこのブラウザで選んだ組、revealed は配信画面が読む結果"""
     page = browser.new_context(viewport={"width": size[0], "height": size[1]}).new_page()
     base = {"generation": 0, "voters": 80, "predictors": 64, "pokes": 1240}
-    page.route("**/api/state*", lambda route: route.fulfill(json={**base, **state, "now": now_ms()}))
+    page.route("**/api/state*", lambda route: route.fulfill(json={**base, "now": now_ms(), **state}))
     page.route("**/api/host", lambda route: route.fulfill(json=revealed))
     for kind, side in (saved or {}).items():
         page.add_init_script(f"localStorage.setItem('kohaku.main.0.{kind}', {json.dumps(side)})")
@@ -64,6 +67,8 @@ def phone_cases(browser: Browser) -> dict[str, Page]:
         "phone-won": (phone, won, {"prediction": "red"}),
         "phone-tie": (phone, tied, {"prediction": "red"}),
         "phone-talks": (phone, {"phase": "talks"}, None),
+        "narrow-talks": ((320, 568), {"phase": "talks"}, None),
+        "desktop-talks": ((1280, 800), {"phase": "talks"}, None),
         "phone-upcoming": (phone, upcoming, None),
         "phone-hurry": (phone, hurry, voted_red),
         "small-none": (small, voting, None),
@@ -74,13 +79,47 @@ def phone_cases(browser: Browser) -> dict[str, Page]:
     return {name: open_page(browser, "/", size, state, saved=saved) for name, (size, state, saved) in cases.items()}
 
 
+def host_cases(browser: Browser) -> dict[str, Page]:
+    before, deadline = DURING_TALKS_MS - 20 * 60_000, DURING_TALKS_MS - 15 * 60_000
+    cases = {
+        "host-predicting": {"phase": "predicting", "voters": 0, "now": before, "predictionEndsAt": deadline},
+        "host-talks": {"phase": "talks", "voters": 0, "now": DURING_TALKS_MS, "predictionEndsAt": deadline},
+        "host-voting": {"phase": "voting", "endsAt": now_ms() + 200_000},
+    }
+    pages = {}
+    for name, state in cases.items():
+        checked = {"generation": 0, "voters": 80, "predictors": 64, "pokes": 1240, "now": now_ms(), **state}
+        page = open_page(browser, "/host#dev", (390, 844), state, revealed=checked)
+        page.locator("summary").click()
+        pages[name] = page
+    return pages
+
+
+def prediction_cases(browser: Browser) -> dict[str, Page]:
+    votes = {"prediction": {"red": 512, "white": 688}, "predictors": 1200}
+    now = now_ms()
+    cases = {
+        "prediction-open": {"phase": "predicting", "predictionEndsAt": now + 600_000},
+        "prediction-countdown": {"phase": "predicting", "predictionEndsAt": now + 12_000},
+        "prediction-closed": {"phase": "talks", "predictionEndsAt": now - 60_000},
+    }
+    pages = {}
+    for name, state in cases.items():
+        page = open_page(browser, "/stage", (1920, 1080), {**votes, **state})
+        page.locator(".start").click()
+        page.locator(".cta").wait_for()
+        page.keyboard.press("Enter")
+        pages[name] = page
+    return pages
+
+
 def main() -> None:
     OUTPUT.mkdir(parents=True, exist_ok=True)
     overflowing = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", args=["--mute-audio"])
-        pages = {**stage_cases(browser), **phone_cases(browser)}
-        time.sleep(2.5)
+        pages = {**stage_cases(browser), **phone_cases(browser), **host_cases(browser), **prediction_cases(browser)}
+        time.sleep(4.5)
         for name, page in pages.items():
             page.screenshot(path=OUTPUT / f"{name}.png")
             if page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"):

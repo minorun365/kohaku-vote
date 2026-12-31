@@ -54,7 +54,7 @@ export function LiquidScene({ liquidRef, className, look, sideways = false, fron
 
   useEffect(() => {
     liquidRef.current?.setLook(look);
-  }, [look.mode, look.picked, look.winner, look.hurry, look.currentTalk, look.redLead]);
+  }, [look.mode, look.picked, look.winner, look.hurry, look.currentTalk, look.redLead, look.duelBell]);
 
   return (
     <main ref={root} className={`scene ${className}`}>

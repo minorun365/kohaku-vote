@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { isSuspenseful, revealSchedule, winnerOf, type Count, type Result, type Side } from '../../shared/game';
+import { EVENT } from '../../shared/event';
+import {
+  isSuspenseful,
+  revealSchedule,
+  winnerOf,
+  type Count,
+  type Result,
+  type Side,
+  type Winner,
+} from '../../shared/game';
 import type { Look } from './liquid/liquid';
+import { QrCode } from './qr-code';
 import { SIDES, TEAM_LETTER, TEAM_NAME } from './room';
 import { Shark } from './shark';
-import { playBell, playTaiko, playWoodblock } from './sound';
+import { playTaiko, playWoodblock } from './sound';
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
@@ -42,6 +52,40 @@ function drawDots(context: CanvasRenderingContext2D, vote: Count, times: number[
   context.globalAlpha = 1;
 }
 
+/** 参加後アンケートの案内 */
+const Survey = ({ winner }: { winner: Winner }) => (
+  <div className={`survey win-${winner}`}>
+    <h1>
+      アンケートに
+      <br />
+      ご協力ください
+    </h1>
+    <div>
+      <QrCode url={EVENT.surveyUrl} label="参加後アンケートのQRコード" />
+      <p>{EVENT.surveyUrl.replace(/^https?:\/\//, '')}</p>
+    </div>
+  </div>
+);
+
+/** 優勝が出たあと、Enter でアンケートの案内と行き来する。↑ か Esc でも優勝の画面へ戻る */
+function useSurveyKeys(enabled: boolean): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        setVisible((current) => !current);
+      }
+      if (event.key === 'ArrowUp' || event.key === 'Escape') setVisible(false);
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [enabled]);
+  return visible;
+}
+
 type Props = { result: Result; startAt: number; now: () => number; onLookChange: (look: Look) => void };
 
 /** 開票。1票を点1つとして紅白同時に数え、先に尽きた組の負けになる */
@@ -53,6 +97,7 @@ export function BallotCount({ result, startAt, now, onLookChange }: Props) {
   const most = Math.max(vote.red, vote.white);
   const least = Math.min(vote.red, vote.white);
   const winner = winnerOf(vote);
+  const surveyVisible = useSurveyKeys(finished && EVENT.surveyUrl !== '');
 
   useEffect(() => {
     const context = canvas.current!.getContext('2d')!;
@@ -78,7 +123,6 @@ export function BallotCount({ result, startAt, now, onLookChange }: Props) {
       if (elapsed >= finishAt && !isOver) {
         isOver = true;
         setFinished(true);
-        playBell({ volume: 1 });
       }
       animation = requestAnimationFrame(draw);
     };
@@ -97,6 +141,7 @@ export function BallotCount({ result, startAt, now, onLookChange }: Props) {
     onLookChange({ mode: 'duel', redLead: winner === 'red' ? lead : -lead });
   }, [counted, finished]);
 
+  if (surveyVisible) return <Survey winner={winner} />;
   if (finished) {
     return (
       <div className={`banner win-${winner}`}>

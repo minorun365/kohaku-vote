@@ -32,7 +32,7 @@ def open_page(context: BrowserContext, name: str, path: str) -> Page:
 
 
 def new_phone(browser: Browser, screen_height: int) -> BrowserContext:
-    """スマホの大きさで開く"""
+    """画面の大きさを変えて、別の端末として見分けられるようにする"""
     return browser.new_context(
         viewport={"width": 390, "height": 844},
         screen={"width": 390, "height": screen_height},
@@ -132,6 +132,12 @@ def check_reveal(host: Page, stage: Page, phone: Page) -> None:
     shoot(stage, "17-stage-winner", settle=3)
     phone.wait_for_selector(".done", timeout=60_000)
     shoot(phone, "18-done", settle=2)
+    stage.bring_to_front()
+    stage.keyboard.press("Enter")
+    expect(stage.locator(".survey")).to_be_visible()
+    shoot(stage, "19-stage-survey")
+    stage.keyboard.press("Enter")
+    expect(stage.locator(".banner")).to_be_visible()
 
 
 def check_overflow(page: Page, name: str) -> None:
@@ -163,7 +169,11 @@ def main() -> None:
         shoot(stage, "09-stage-talks", settle=2)
         stage.keyboard.press("ArrowRight")
         shoot(stage, "09-stage-talk-focused", settle=2)
+        stage.keyboard.press("Enter")
+        expect(stage.locator(".prediction-board")).to_be_visible()
+        shoot(stage, "09-stage-prediction", settle=5)
         stage.keyboard.press("Escape")
+        expect(stage.locator(".cta")).to_be_visible()
         check_vote(host, stage, phone, other_phone)
         check_reveal(host, stage, phone)
         for page, name in [(phone, "スマホ"), (host, "司会")]:

@@ -1,7 +1,16 @@
 // API の操作の中身。HTTP の受け取りと記録は handler.ts が受け持つ
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { RULES, formatJst } from '../../shared/event.js';
-import { EXTEND_MS, openBallot, phaseOf, type Progress, type Room, type Side, type State } from '../../shared/game.js';
+import {
+  EXTEND_MS,
+  PREDICTION_EXTEND_MS,
+  openBallot,
+  phaseOf,
+  type Progress,
+  type Room,
+  type Side,
+  type State,
+} from '../../shared/game.js';
 import { guardNewBallot } from './ballot-guard.js';
 import { HttpError, badInput } from './http.js';
 import type { Store } from './store.js';
@@ -11,11 +20,11 @@ export type Body = Record<string, unknown>;
 export type AuditFields = Record<string, unknown>;
 export type Context = { store: Store; sourceHash: string; audit: AuditFields };
 
-/** 1つの回線から数える、サメをつついた回数。値は見本 */
-export const POKES_PER_MINUTE = 300;
-export const POKES_PER_DAY = 2_000;
-/** 画面は3秒ごとにまとめて送る。1回に数えるのは、人の指で押せる回数まで。値は見本 */
-export const POKES_PER_REQUEST = 50;
+/** 1つの回線から数える、サメをつついた回数 */
+export const POKES_PER_MINUTE = 400;
+export const POKES_PER_DAY = 3_000;
+/** 画面は、続けて押した分を3秒ごとにまとめて送る。1回に数えるのは、人の指で押せる回数まで */
+export const POKES_PER_REQUEST = 60;
 const DEMO_VOTES = 30;
 
 export const roomOf = (value: unknown): Room => (value === 'practice' ? 'practice' : 'main');
@@ -37,6 +46,7 @@ export async function readState(store: Store, room: Room): Promise<State> {
   ]);
   const now = Date.now();
   const phase = phaseOf(room, progress, now);
+  const isBeforeVote = phase === 'predicting' || phase === 'talks';
   return {
     now,
     phase,
@@ -45,9 +55,10 @@ export async function readState(store: Store, room: Room): Promise<State> {
     predictors: prediction.red + prediction.white,
     pokes,
     opensAt: phase === 'upcoming' ? RULES[room].predictFrom : undefined,
+    predictionEndsAt: isBeforeVote ? (progress.predictEnd ?? RULES[room].predictTo) : undefined,
     endsAt: progress.voteEnd,
     revealAt: progress.revealAt,
-    prediction: phase === 'predicting' || phase === 'talks' ? prediction : undefined,
+    prediction: isBeforeVote ? prediction : undefined,
     result: phase === 'done' ? progress.result : undefined,
   };
 }
@@ -68,7 +79,9 @@ export async function submitBallot(body: Body, { store, sourceHash, audit }: Con
   Object.assign(audit, { room, kind, changing, voter: anonymize(voterId, 16) });
   if (!changing) {
     const quotaKey = `${room}#${kind}#${progress.generation}#${sourceHash}`;
-    await guardNewBallot({ store, kind, quotaKey });
+    const device = String(body.device ?? '').slice(0, 64);
+    const deviceHash = device ? anonymize(device, 16) : undefined;
+    await guardNewBallot({ store, kind, voterId, quotaKey, deviceHash });
   }
 
   await store.putBallots(room, kind, [{ voterId, side }]);
@@ -103,6 +116,40 @@ function requireHostKey(key: unknown): void {
   }
 }
 
+type Correction = 'closeVote' | 'cancelVote' | 'cancelReveal' | 'closePrediction' | 'extendPrediction';
+
+/** 予定どおりに進まないときに、締切を動かすか、前の段階へ戻した進行を返す。入った票には触らない */
+function correctProgress(action: Correction, room: Room, progress: Progress, now: number): Progress {
+  const phase = phaseOf(room, progress, now);
+  const refuse = (message: string) => new HttpError(409, 'phase', message);
+
+  switch (action) {
+    case 'closeVote':
+      if (phase !== 'voting') throw refuse('いまは投票の受付中ではありません。');
+      return { ...progress, voteEnd: now };
+
+    case 'cancelVote':
+      if (!progress.voteStart || progress.revealAt) throw refuse('いまは投票前に戻せません。');
+      return { ...progress, voteStart: undefined, voteEnd: undefined };
+
+    case 'cancelReveal':
+      if (!progress.revealAt) throw refuse('まだ発表していません。');
+      return { ...progress, revealAt: undefined, result: undefined };
+
+    case 'closePrediction':
+      if (phase !== 'predicting') throw refuse('いまは予想の受付中ではありません。');
+      return { ...progress, predictEnd: now };
+
+    case 'extendPrediction': {
+      if (phase !== 'predicting' && phase !== 'talks') throw refuse('いまは予想の受付を延ばせません。');
+      const end = progress.predictEnd ?? RULES[room].predictTo;
+      // 練習用の部屋には締切が無いので、押したときから数える
+      const from = end === Number.MAX_SAFE_INTEGER ? now : Math.max(now, end);
+      return { ...progress, predictEnd: from + PREDICTION_EXTEND_MS };
+    }
+  }
+}
+
 export async function operateAsHost(body: Body, { store, audit }: Context) {
   const room = roomOf(body.room);
   Object.assign(audit, { room, action: String(body.action ?? '').slice(0, 20) });
@@ -121,9 +168,13 @@ export async function operateAsHost(body: Body, { store, audit }: Context) {
     case 'check':
       break;
 
-    case 'start': {
+    // startNow は、早く進んだときに司会が時刻の制限を外して始める。画面では別のボタンにしてある
+    case 'start':
+    case 'startNow': {
       const { voteFrom, voteSeconds } = RULES[room];
-      if (now < voteFrom) throw new HttpError(409, 'early', `投票は${formatJst(voteFrom)}から始められます。`);
+      if (body.action === 'start' && now < voteFrom) {
+        throw new HttpError(409, 'early', `投票は${formatJst(voteFrom)}から始められます。`);
+      }
       if (progress.voteStart) throw new HttpError(409, 'started', 'もう始まっています。');
       await save({ ...progress, voteStart: now, voteEnd: now + voteSeconds * 1000 });
       break;
@@ -132,6 +183,15 @@ export async function operateAsHost(body: Body, { store, audit }: Context) {
     case 'extend':
       if (!progress.voteEnd || progress.revealAt) throw new HttpError(409, 'phase', 'いまは延ばせません。');
       await save({ ...progress, voteEnd: Math.max(now, progress.voteEnd) + EXTEND_MS });
+      break;
+
+    case 'closeVote':
+    case 'cancelVote':
+    case 'cancelReveal':
+    case 'closePrediction':
+    case 'extendPrediction':
+      Object.assign(audit, { before: progress });
+      await save(correctProgress(body.action, room, progress, now));
       break;
 
     case 'reveal': {
@@ -154,7 +214,11 @@ export async function operateAsHost(body: Body, { store, audit }: Context) {
 
     case 'reset':
       Object.assign(audit, { before: progress, erased: await store.countBallots(room, 'vote') });
-      await save({ generation: progress.generation + 1 });
+      // 本番では、司会が動かした予想の締切も残す
+      await save({
+        generation: progress.generation + 1,
+        predictEnd: room === 'main' ? progress.predictEnd : undefined,
+      });
       await store.clearBallots(room, 'vote');
       // 本番の予想は数日かけて集めるので、やり直しても消さない
       if (room === 'practice') {

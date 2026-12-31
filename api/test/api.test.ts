@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RULES } from '../../shared/event.js';
-import { GRACE_MS, revealSchedule } from '../../shared/game.js';
+import { EXTEND_MS, GRACE_MS, PREDICTION_EXTEND_MS, revealSchedule } from '../../shared/game.js';
 import { POKES_PER_DAY, POKES_PER_MINUTE, POKES_PER_REQUEST } from '../src/actions.js';
 import { handler, useStore } from '../src/handler.js';
 import { networkOf } from '../src/http.js';
@@ -33,12 +33,12 @@ const readState = () => call('/api/state');
 const voterId = (n: number) => `voter-${String(n).padStart(12, '0')}`;
 const host = (action: string, room = 'practice', key = HOST_KEY) => call('/api/host', { room, action, key });
 
-type BallotOptions = CallOptions & { room?: string };
+type BallotOptions = CallOptions & { room?: string; device?: string };
 
 /** 指定が無ければ、1人ずつ違う回線から送る */
 function submit(kind: 'prediction' | 'vote', n: number, side: string, options: BallotOptions = {}) {
-  const { room = 'practice', ip = `10.1.0.${n}` } = options;
-  return call('/api/ballot', { room, kind, voterId: voterId(n), side }, { ip });
+  const { room = 'practice', device, ip = `10.1.0.${n}` } = options;
+  return call('/api/ballot', { room, kind, voterId: voterId(n), side, device }, { ip });
 }
 
 beforeEach(() => {
@@ -134,6 +134,84 @@ describe('進行', () => {
   });
 });
 
+describe('予定どおりに進まないとき', () => {
+  const { predictTo, voteFrom } = RULES.main;
+  const inMain = { room: 'main' };
+
+  it('決めた時刻より前でも、専用の操作なら投票を始められる', async () => {
+    vi.setSystemTime(voteFrom - 15 * MINUTE);
+    expect((await host('start', 'main')).status).toBe(409);
+    expect((await host('startNow', 'main')).phase).toBe('voting');
+    expect((await host('startNow', 'main')).status).toBe(409);
+  });
+
+  it('予想の締切を延ばし、早め、締め切ったあとで再開する', async () => {
+    vi.setSystemTime(predictTo - 2 * MINUTE);
+    expect(await host('extendPrediction', 'main')).toMatchObject({
+      phase: 'predicting',
+      predictionEndsAt: predictTo + PREDICTION_EXTEND_MS,
+    });
+    vi.setSystemTime(predictTo + MINUTE);
+    expect((await submit('prediction', 1, 'red', inMain)).status).toBe(200);
+    expect((await host('closePrediction', 'main')).phase).toBe('talks');
+    expect((await submit('prediction', 2, 'red', inMain)).status).toBe(409);
+    expect((await host('closePrediction', 'main')).status).toBe(409);
+
+    expect((await host('extendPrediction', 'main')).phase).toBe('predicting');
+    vi.advanceTimersByTime(PREDICTION_EXTEND_MS);
+    expect((await submit('prediction', 3, 'red', inMain)).status).toBe(409);
+  });
+
+  it('締切の無い練習用の部屋では、延ばすと押したときから数える', async () => {
+    expect((await host('extendPrediction')).predictionEndsAt).toBe(Date.now() + PREDICTION_EXTEND_MS);
+  });
+
+  it('間違えて始めても、票を残して投票前へ戻し、続きから始められる', async () => {
+    await host('start', 'main');
+    await submit('vote', 1, 'red', inMain);
+    expect(await host('cancelVote', 'main')).toMatchObject({ phase: 'talks', voters: 1, generation: 0 });
+    expect((await submit('vote', 2, 'red', inMain)).status).toBe(409);
+    expect((await host('cancelVote', 'main')).status).toBe(409);
+    expect(await host('start', 'main')).toMatchObject({ phase: 'voting', voters: 1 });
+  });
+
+  it('投票を早く締め切り、発表を取り消して延長し、数え直せる', async () => {
+    await host('start');
+    await submit('vote', 1, 'white');
+    expect((await host('closeVote')).phase).toBe('closing');
+    expect((await host('closeVote')).status).toBe(409);
+    expect((await host('cancelReveal')).status).toBe(409);
+    vi.advanceTimersByTime(GRACE_MS);
+    await host('reveal');
+    expect((await host('cancelVote')).status).toBe(409);
+
+    const sealed = await host('cancelReveal');
+    expect(sealed.phase).toBe('sealed');
+    expect(sealed).not.toHaveProperty('result');
+    expect((await host('result')).status).toBe(409);
+    expect((await host('extend')).phase).toBe('voting');
+    await submit('vote', 2, 'white');
+    vi.advanceTimersByTime(EXTEND_MS + GRACE_MS);
+    await host('reveal');
+    expect((await host('result')).result.vote).toEqual({ red: 0, white: 2 });
+  });
+
+  it('票を0にしても、動かした予想の締切は残る', async () => {
+    vi.setSystemTime(predictTo - 2 * MINUTE);
+    await host('closePrediction', 'main');
+    await host('startNow', 'main');
+    await submit('vote', 1, 'red', inMain);
+    expect(await host('reset', 'main')).toMatchObject({ phase: 'talks', voters: 0 });
+  });
+
+  it.each(['startNow', 'closeVote', 'cancelVote', 'cancelReveal', 'closePrediction', 'extendPrediction'])(
+    '鍵が無ければ %s を断る',
+    async (action) => {
+      expect((await host(action, 'main', 'wrong')).status).toBe(403);
+    },
+  );
+});
+
 describe('守り', () => {
   it('司会の鍵・送信元のページ・内容の形を確かめる', async () => {
     expect((await host('start', 'practice', 'wrong')).status).toBe(403);
@@ -159,6 +237,23 @@ describe('守り', () => {
     expect((await submit('prediction', 7, 'red', { ip })).status).toBe(429);
   });
 
+  it('人数を設定しなければ、1つの回線から5人まで', async () => {
+    const ip = '9.9.9.9';
+    for (let n = 1; n <= 5; n++) expect((await submit('prediction', n, 'red', { ip })).status).toBe(200);
+    expect((await submit('prediction', 6, 'red', { ip })).status).toBe(429);
+  });
+
+  it.each(['prediction', 'vote'] as const)('%s：同じ回線の同じ端末は、ID を作り直しても1票', async (kind) => {
+    if (kind === 'vote') await host('start');
+    const home = { ip: '8.8.8.8', device: 'phone' };
+    expect((await submit(kind, 1, 'red', home)).status).toBe(200);
+    expect(await submit(kind, 2, 'red', home)).toMatchObject({ status: 429, error: 'per_device' });
+    // 本人の選び直し、同じ回線の別の端末、別の回線の同じ機種は通す
+    expect((await submit(kind, 1, 'white', home)).status).toBe(200);
+    expect((await submit(kind, 3, 'red', { ...home, device: 'laptop' })).status).toBe(200);
+    expect((await submit(kind, 4, 'red', { ...home, ip: '7.7.7.7' })).status).toBe(200);
+  });
+
   it('予想の途中経過だけを出し、投票が始まったら出さない', async () => {
     await submit('prediction', 1, 'red');
     await submit('prediction', 2, 'white');
@@ -181,8 +276,10 @@ describe('サメをつついた回数', () => {
   const total = async () => (await readState()).pokes;
 
   it('1つの回線から、1分と1日の上限まで数える', async () => {
-    const fullRequests = POKES_PER_MINUTE / POKES_PER_REQUEST;
-    for (let i = 0; i < fullRequests; i++) expect((await poke(99_999)).status).toBe(200);
+    // 1回に大きな数を送っても、1回分の上限までしか数えない
+    expect((await poke(99_999)).pokes).toBe(POKES_PER_REQUEST);
+    const step = (POKES_PER_MINUTE - POKES_PER_REQUEST) / 10;
+    for (let i = 0; i < 10; i++) expect((await poke(step)).status).toBe(200);
     expect(await poke(1)).toMatchObject({ status: 429, error: 'per_network' });
     expect(await total()).toBe(POKES_PER_MINUTE);
     // ほかの回線は止まらない
@@ -190,7 +287,7 @@ describe('サメをつついた回数', () => {
 
     for (let minute = 0; minute < 30; minute++) {
       vi.advanceTimersByTime(MINUTE);
-      for (let i = 0; i < fullRequests; i++) await poke(POKES_PER_REQUEST);
+      for (let i = 0; i < 10; i++) await poke(POKES_PER_MINUTE / 10);
     }
     expect(await total()).toBe(POKES_PER_DAY + 18);
     // 練習で使い切っても、本番には響かない

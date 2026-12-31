@@ -19,4 +19,6 @@ export interface Store {
 
   /** 回数を足し、上限を超えたら false を返す。windowSeconds を省くと、期間で区切らずに数え続ける */
   consumeQuota(key: string, limit: number, options?: { windowSeconds?: number; amount?: number }): Promise<boolean>;
+  /** 端末を、最初に使った voterId のものにする。別の voterId が先に使っていれば false を返す */
+  claimDevice(key: string, voterId: string): Promise<boolean>;
 }

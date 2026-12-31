@@ -6,6 +6,7 @@ export class MemoryStore implements Store {
   private readonly progress = new Map<Room, Progress>();
   private readonly ballots = new Map<string, Map<string, Side>>();
   private readonly counters = new Map<string, number>();
+  private readonly devices = new Map<string, string>();
 
   async getProgress(room: Room): Promise<Progress> {
     return structuredClone(this.progress.get(room) ?? { generation: 0 });
@@ -51,6 +52,11 @@ export class MemoryStore implements Store {
   async consumeQuota(key: string, limit: number, { windowSeconds = 0, amount = 1 } = {}): Promise<boolean> {
     const window = windowSeconds ? Math.floor(Date.now() / 1000 / windowSeconds) : 'all';
     return this.increment(`quota#${key}#${window}`, amount) <= limit;
+  }
+
+  async claimDevice(key: string, voterId: string): Promise<boolean> {
+    if (!this.devices.has(key)) this.devices.set(key, voterId);
+    return this.devices.get(key) === voterId;
   }
 
   private box(room: Room, kind: BallotKind): Map<string, Side> {

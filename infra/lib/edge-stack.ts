@@ -136,7 +136,7 @@ export class EdgeStack extends cdk.Stack {
     const alarms = new Alarms(this);
     alarms.add('Blocked', {
       name: '攻撃のようなアクセスが急に増えています',
-      description: '5分に100回以上、怪しいアクセスを断りました。断った分は投票に影響しません。',
+      description: '5分に300回以上、怪しいアクセスを断りました。断った分は投票に影響しません。',
       metric: new cloudwatch.Metric({
         namespace: 'AWS/WAFV2',
         metricName: 'BlockedRequests',
@@ -144,7 +144,7 @@ export class EdgeStack extends cdk.Stack {
         statistic: 'Sum',
         period: cdk.Duration.minutes(5),
       }),
-      threshold: 100,
+      threshold: 300,
     });
 
     // CloudFront の指標は us-east-1 にしか出ない。アプリを作ったあとにこのスタックを出し直すと付く
